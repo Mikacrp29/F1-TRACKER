@@ -12,6 +12,11 @@ const FONT_TEXT = "Futura-Medium";
 
 const API = "https://api.jolpi.ca/ergast/f1";
 const CACHE_FILE = "f1-widget-cache.json";
+// Secours : 1er GP de la saison suivante tant que l'API n'a pas publié son calendrier (au format de l'API)
+const NEXT_OPENER = {
+  season: "2027", round: "1", raceName: "Bahrain Grand Prix", date: "2027-03-14", time: "15:00:00Z",
+  Circuit: { circuitName: "Bahrain International Circuit", Location: { locality: "Sakhir", country: "Bahrain" } },
+};
 
 const C = {
   navyTop: new Color("#050a1c"),
@@ -59,9 +64,14 @@ async function loadRace() {
   } catch (e) {
     // pas de réseau : cache
   }
-  if (fm.fileExists(path)) {
+  const over = (r) => toDate(r).getTime() + 2 * 3600 * 1000 < now;
+  const opener = toDate(NEXT_OPENER).getTime() > now ? NEXT_OPENER : null;
+  // l'API répond mais la saison est finie (et la suivante pas publiée) : 1er GP connu
+  if (fallback && opener) return opener;
+  // pas de réseau : cache, sauf s'il pointe vers un GP déjà couru
+  if (!fallback && fm.fileExists(path)) {
     const cached = JSON.parse(fm.readString(path));
-    if (!fallback || toDate(cached) > toDate(fallback)) return cached;
+    return over(cached) && opener ? opener : cached;
   }
   return fallback; // calendrier suivant pas encore publié : dernier GP couru
 }

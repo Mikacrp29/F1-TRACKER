@@ -56,6 +56,15 @@ export async function fetchSeasonCalendar(season) {
   });
 }
 
+// ── Secours : 1er GP de la saison suivante, tant que Jolpica n'a pas publié son calendrier ──
+// (source : horaires officiels 2027 publiés par la F1 — course à 18h00 locales = 15h00 UTC)
+// À mettre à jour chaque fin de saison, ou à laisser : il est ignoré dès que l'API publie la saison.
+export const NEXT_OPENER = {
+  season: 2027, round: 1, name: "Bahrain GP", circuit: "Bahrain International Circuit",
+  city: "Sakhir", country: "Bahrain", flag: COUNTRY_FLAG.Bahrain, hasSprint: true,
+  sessions: { race: "2027-03-14T15:00:00Z" },
+};
+
 // Saison à afficher : celle de l'année en cours tant qu'il reste un GP à courir.
 // Une fois la saison terminée, on passe au calendrier de l'année suivante dès que l'API le publie.
 // Les classements et résultats restent ceux de la dernière saison commencée.
@@ -72,6 +81,11 @@ export async function fetchCalendar() {
         return { season: year + 1, cal: next, statsSeason: prev.length ? year : year + 1, statsCal: prev.length ? prev : next };
       }
     } catch (e) { console.warn("Calendrier", year + 1, e); }
+  }
+  // saison terminée et calendrier suivant pas encore dans l'API : décompte vers le 1er GP connu
+  if (cal.length && cal.every(raceOver) && NEXT_OPENER.season === year + 1 && !raceOver(NEXT_OPENER)) {
+    const { season, ...opener } = NEXT_OPENER;
+    return { season, cal: [opener], statsSeason: year, statsCal: cal };
   }
   if (!cal.length) {
     // tout début d'année : le calendrier de l'année n'est pas encore publié
