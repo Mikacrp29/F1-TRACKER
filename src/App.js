@@ -19,6 +19,8 @@ const CAL = [];
 const DRIVERS = [];
 const CONSTRUCTORS = [];
 const RESULTS = [];
+const RES_CAL = [];                          // calendrier de la saison des classements/résultats
+const SEASON = { cal: new Date().getFullYear(), stats: new Date().getFullYear() };
 
 // remplace le contenu d'un tableau sans le recréer (ignore les réponses vides)
 const replace = (arr, items) => { if (items.length) { arr.length = 0; arr.push(...items); } };
@@ -30,7 +32,7 @@ const fmtD    = i => new Date(i).toLocaleDateString(locale(),{weekday:"short",da
 const fmtFull = i => new Date(i).toLocaleDateString(locale(),{day:"numeric",month:"short",year:"numeric"});
 const S_LBL   = {get fp1(){return T("EL 1","Practice 1")},get fp2(){return T("EL 2","Practice 2")},get fp3(){return T("EL 3","Practice 3")},get sprintQ(){return T("Sprint Shoot-Out","Sprint Qualifying")},get sprint(){return "Sprint"},get quali(){return T("Qualifications","Qualifying")},get race(){return T("Course","Race")}};
 // date longue d'un résultat (recalculée depuis le calendrier pour suivre la langue)
-const rDate = r => { const g=CAL.find(x=>x.round===r.round); return g?new Date(g.sessions.race).toLocaleDateString(locale(),{day:"numeric",month:"long",year:"numeric"}):r.date; };
+const rDate = r => { const g=RES_CAL.find(x=>x.round===r.round); return g?new Date(g.sessions.race).toLocaleDateString(locale(),{day:"numeric",month:"long",year:"numeric"}):r.date; };
 const S_SHT   = {get fp1(){return T("EL1","FP1")},get fp2(){return T("EL2","FP2")},get fp3(){return T("EL3","FP3")},get sprintQ(){return "SQ"},get sprint(){return "SPRINT"},get quali(){return "QUALI"},get race(){return T("COURSE","RACE")}};
 const sessOrd = gp => (gp.hasSprint?["fp1","sprintQ","sprint","quali","race"]:["fp1","fp2","fp3","quali","race"]).filter(k=>gp.sessions[k]);
 const gpSt    = gp => { const now=Date.now(),vs=Object.values(gp.sessions).map(s=>new Date(s).getTime()); if(now>new Date(gp.sessions.race).getTime()+7200000)return"finished"; if(now>Math.min(...vs))return"ongoing"; return"upcoming"; };
@@ -281,12 +283,12 @@ function Home({fav,setFav,onVideos,onWall,onWidget}){
       <a href="/legal.html" target="_blank" rel="noopener" style={{display:"block",textAlign:"center",marginTop:12,fontSize:".68rem",color:"#8a8a95",textDecoration:"underline"}}>{T("Mentions légales & confidentialité","Legal notice & privacy")}</a>
     </div>
     <div style={{marginBottom:14}}>
-      <div className="ptitle">{T("Saison","Season")} {new Date().getFullYear()}</div>
+      <div className="ptitle">{T("Saison","Season")} {SEASON.stats}</div>
       <div className="g2">
         {[
           {l:"Leader",v:lead?`${lead.short} — ${lead.pts} pts`:"—"},
           {l:T("Avance","Lead"),v:lead&&second?`+${lead.pts-second.pts} ${T("pts sur","pts over")} ${second.short}`:"—"},
-          {l:T("GP disputés","GPs completed"),v:`${done} / ${CAL.length}`},
+          {l:T("GP disputés","GPs completed"),v:SEASON.stats===SEASON.cal?`${done} / ${CAL.length}`:`${RES_CAL.length} / ${RES_CAL.length}`},
           {l:T("Prochaine course","Next race"),v:`${gp.name.replace(" GP","")} · ${fmtFull(gp.sessions.race)}`},
         ].map(({l,v})=>(<div key={l} className="sc"><div className="sl2">{l}</div><div className="sv" style={{fontSize:".78rem"}}>{v}</div></div>))}
       </div>
@@ -337,7 +339,7 @@ function Calendar({onGP}){
   };
 
   return(<div className="fade">
-    <div className="ptitle">{T("Calendrier F1","F1 Calendar")} {new Date().getFullYear()} — {CAL.length} GP</div>
+    <div className="ptitle">{T("Calendrier F1","F1 Calendar")} {SEASON.cal} — {CAL.length} GP</div>
     {sprints.length>0&&(
       <div className="ibox">🏃 {sprints.length} {T("weekends Sprint","Sprint weekends")} : {sprints.map(g=>g.name.replace(" GP","")).join(", ")}</div>
     )}
@@ -356,7 +358,7 @@ function Standings(){
   const lead=DRIVERS[0], second=DRIVERS[1];
   const cLead=CONSTRUCTORS[0], cSecond=CONSTRUCTORS[1];
   return(<div className="fade">
-    <div className="ptitle">{T("Classements","Standings")} {new Date().getFullYear()} {lastRound>0&&<span className="b26" style={{marginLeft:4}}>{T("APRÈS","AFTER")} R{lastRound}</span>}</div>
+    <div className="ptitle">{T("Classements","Standings")} {SEASON.stats} {lastRound>0&&<span className="b26" style={{marginLeft:4}}>{T("APRÈS","AFTER")} R{lastRound}</span>}</div>
     <div className="tabs">
       <button className={`tab${tab==="d"?" on":""}`} onClick={()=>setTab("d")}>{T("Pilotes","Drivers")}</button>
       <button className={`tab${tab==="c"?" on":""}`} onClick={()=>setTab("c")}>{T("Constructeurs","Constructors")}</button>
@@ -403,7 +405,7 @@ function Results(){
   const lastRound=RESULTS.length?Math.max(...RESULTS.map(r=>r.round)):0;
 
   return(<div className="fade">
-    <div className="ptitle">{T("Résultats","Results")} {new Date().getFullYear()} {lastRound>0&&<span className="b26" style={{marginLeft:4}}>R1 → R{lastRound}</span>}</div>
+    <div className="ptitle">{T("Résultats","Results")} {SEASON.stats} {lastRound>0&&<span className="b26" style={{marginLeft:4}}>R1 → R{lastRound}</span>}</div>
     <div className="tabs">
       <button className={`tab${filter==="all"?" on":""}`} onClick={()=>setFilter("all")}>{T("Tout","All")}</button>
       <button className={`tab${filter==="race"?" on":""}`} onClick={()=>setFilter("race")}>{T("Courses","Races")}</button>
@@ -523,7 +525,7 @@ function Alerts(){
 function Detail({gp,onBack}){
   const [tab,setTab]=useState("sessions");
   const st=gpSt(gp),ns=nxtSess(gp),ord=sessOrd(gp);
-  const gpResults=RESULTS.filter(r=>r.round===gp.round);
+  const gpResults=SEASON.stats===SEASON.cal?RESULTS.filter(r=>r.round===gp.round):[];
   const hasRes=gpResults.length>0;
   return(<div className="slide">
     <button className="back" onClick={onBack}><Ic n="back" s={15}/> {T("Calendrier","Calendar")}</button>
@@ -666,11 +668,15 @@ const finishIntro=()=>{
     let stop=false;
     const refresh=async()=>{
       try{
-        const [cal,drv,con]=await Promise.all([fetchCalendar(),fetchDrivers(),fetchConstructors()]);
+        const {season,cal,statsSeason,statsCal}=await fetchCalendar();
+        const [drv,con]=await Promise.all([fetchDrivers(statsSeason),fetchConstructors(statsSeason)]);
         if(stop)return;
-        replace(CAL,cal);replace(DRIVERS,drv);replace(CONSTRUCTORS,con);
+        // changement de saison : on vide les anciennes données au lieu de les mélanger
+        if(SEASON.stats!==statsSeason){DRIVERS.length=0;CONSTRUCTORS.length=0;RESULTS.length=0;}
+        SEASON.cal=season;SEASON.stats=statsSeason;
+        replace(CAL,cal);replace(RES_CAL,statsCal);replace(DRIVERS,drv);replace(CONSTRUCTORS,con);
         setTick(t=>t+1);
-        const res=await fetchResults(cal);
+        const res=await fetchResults(statsCal,statsSeason);
         if(stop)return;
         replace(RESULTS,res);
         setStatus("ok");
@@ -689,7 +695,7 @@ const finishIntro=()=>{
   const openGP=g=>{setSelGP(g);setPage("detail");};
   const ready=CAL.length>0;
   const alertActive=ready&&gpSt(nxtGP())==="ongoing";
-  const statusLabel=status==="loading"?T("CHARGEMENT…","LOADING…"):status==="error"?T("HORS LIGNE","OFFLINE"):`LIVE · ${new Date().getFullYear()}`;
+  const statusLabel=status==="loading"?T("CHARGEMENT…","LOADING…"):status==="error"?T("HORS LIGNE","OFFLINE"):`LIVE · ${SEASON.cal}`;
 
    // le contenu de la page courante, partagé par l'interface classique ET les garages 3D
   const content=(<>

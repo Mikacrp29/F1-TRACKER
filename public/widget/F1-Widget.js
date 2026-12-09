@@ -10,7 +10,7 @@ const BG_FOCUS_X = 0.5; // partie du panorama affichée : 0 = gauche, 0.5 = cent
 const FONT_TITLE = "Futura-Bold"; // police intégrée à iOS (les polices du site ne peuvent pas être chargées)
 const FONT_TEXT = "Futura-Medium";
 
-const API = "https://api.jolpi.ca/ergast/f1/current/next.json";
+const API = "https://api.jolpi.ca/ergast/f1";
 const CACHE_FILE = "f1-widget-cache.json";
 
 const C = {
@@ -31,23 +31,39 @@ const FLAGS = {
 };
 
 // ---------- Données ----------
+async function loadSeason(year) {
+  const req = new Request(`${API}/${year}.json?limit=100`);
+  req.timeoutInterval = 15;
+  const json = await req.loadJSON();
+  return json.MRData.RaceTable.Races || [];
+}
+
+// Prochain GP = le premier dont la course n'est pas finie depuis plus de 2h.
+// Saison terminée : on va chercher le 1er GP de l'année suivante.
 async function loadRace() {
   const fm = FileManager.local();
   const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILE);
+  const now = Date.now();
+  const year = new Date().getFullYear();
+  let fallback = null;
   try {
-    const req = new Request(API);
-    req.timeoutInterval = 15;
-    const json = await req.loadJSON();
-    const race = json.MRData.RaceTable.Races[0];
-    if (race) {
-      fm.writeString(path, JSON.stringify(race));
-      return race;
+    for (const y of [year, year + 1]) {
+      const races = await loadSeason(y);
+      if (races.length) fallback = races[races.length - 1];
+      const race = races.find((r) => toDate(r).getTime() + 2 * 3600 * 1000 > now);
+      if (race) {
+        fm.writeString(path, JSON.stringify(race));
+        return race;
+      }
     }
   } catch (e) {
     // pas de réseau : cache
   }
-  if (fm.fileExists(path)) return JSON.parse(fm.readString(path));
-  return null;
+  if (fm.fileExists(path)) {
+    const cached = JSON.parse(fm.readString(path));
+    if (!fallback || toDate(cached) > toDate(fallback)) return cached;
+  }
+  return fallback; // calendrier suivant pas encore publié : dernier GP couru
 }
 
 function toDate(s) {
@@ -199,7 +215,7 @@ async function buildWidget() {
   const flag = FLAGS[loc.country] || "🏁";
   const gpName = race.raceName.replace("Grand Prix", "GP");
 
-  // En-tête : ● FORMULA DESK ........ LIVE · 2026
+  // En-tête : ● FORMULA DESK ........ LIVE · <saison du GP affiché>
   const head = w.addStack();
   head.centerAlignContent();
   txt(head, "●", 7, C.green);
@@ -208,7 +224,7 @@ async function buildWidget() {
   txt(head, "DESK", 11, C.green, true);
   if (!small) {
     head.addSpacer();
-    txt(head, `LIVE · ${now.getFullYear()}`, 8, C.metal);
+    txt(head, `LIVE · ${race.season}`, 8, C.metal);
   }
   w.addSpacer(6);
 

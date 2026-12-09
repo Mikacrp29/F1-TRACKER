@@ -1,5 +1,4 @@
 const BASE = "https://api.jolpi.ca/ergast/f1";
-const YEAR = new Date().getFullYear();
 
 const get = async (path) => {
   const r = await fetch(`${BASE}${path}`);
@@ -30,8 +29,10 @@ const gpName = (r) => r.raceName.replace("Grand Prix", "GP");
 const toISO = (o) => (o ? `${o.date}T${o.time || "12:00:00Z"}` : null);
 
 // ── Calendrier ──
-export async function fetchCalendar() {
-  const d = await get("/current.json?limit=100");
+const raceOver = (g) => Date.now() > new Date(g.sessions.race).getTime() + 7200000;
+
+export async function fetchSeasonCalendar(season) {
+  const d = await get(`/${season}.json?limit=100`);
   return d.RaceTable.Races.map((r) => {
     const sessions = {};
     const add = (k, o) => { if (o) sessions[k] = toISO(o); };
@@ -55,9 +56,39 @@ export async function fetchCalendar() {
   });
 }
 
+// Saison à afficher : celle de l'année en cours tant qu'il reste un GP à courir.
+// Une fois la saison terminée, on passe au calendrier de l'année suivante dès que l'API le publie.
+// Les classements et résultats restent ceux de la dernière saison commencée.
+export async function fetchCalendar() {
+  const year = new Date().getFullYear();
+  let cal = [];
+  try { cal = await fetchSeasonCalendar(year); } catch (e) { console.warn("Calendrier", year, e); }
+  if (!cal.length || cal.every(raceOver)) {
+    try {
+      const next = await fetchSeasonCalendar(year + 1);
+      if (next.length) {
+        // en janvier, la saison précédente peut ne pas encore être "l'année en cours"
+        const prev = cal.length ? cal : await fetchSeasonCalendar(year - 1).catch(() => []);
+        return { season: year + 1, cal: next, statsSeason: prev.length ? year : year + 1, statsCal: prev.length ? prev : next };
+      }
+    } catch (e) { console.warn("Calendrier", year + 1, e); }
+  }
+  if (!cal.length) {
+    // tout début d'année : le calendrier de l'année n'est pas encore publié
+    const prev = await fetchSeasonCalendar(year - 1);
+    return { season: year - 1, cal: prev, statsSeason: year - 1, statsCal: prev };
+  }
+  // la nouvelle saison n'a pas encore commencé : classements de la saison précédente
+  if (!cal.some(raceOver)) {
+    const prev = await fetchSeasonCalendar(year - 1).catch(() => []);
+    if (prev.length) return { season: year, cal, statsSeason: year - 1, statsCal: prev };
+  }
+  return { season: year, cal, statsSeason: year, statsCal: cal };
+}
+
 // ── Classements ──
-export async function fetchDrivers() {
-  const d = await get("/current/driverStandings.json");
+export async function fetchDrivers(season) {
+  const d = await get(`/${season}/driverStandings.json`);
   const list = d.StandingsTable.StandingsLists[0]?.DriverStandings || [];
   return list.map((s) => ({
     pos: +s.position,
@@ -71,8 +102,8 @@ export async function fetchDrivers() {
   }));
 }
 
-export async function fetchConstructors() {
-  const d = await get("/current/constructorStandings.json");
+export async function fetchConstructors(season) {
+  const d = await get(`/${season}/constructorStandings.json`);
   const list = d.StandingsTable.StandingsLists[0]?.ConstructorStandings || [];
   return list.map((s) => ({
     id: s.Constructor.constructorId,
@@ -115,18 +146,18 @@ const mapResult = (race, type) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Les résultats passés ne changent plus : on les garde en cache dans le navigateur
-export async function fetchResults(cal) {
+export async function fetchResults(cal, season) {
   const out = [];
-  const finished = cal.filter((g) => Date.now() > new Date(g.sessions.race).getTime() + 7200000);
+  const finished = cal.filter(raceOver);
   for (const g of finished) {
     const types = g.hasSprint ? ["race", "sprint"] : ["race"];
     for (const type of types) {
-      const key = `f1res-${YEAR}-${g.round}-${type}`;
+      const key = `f1res-${season}-${g.round}-${type}`;
       let item = null;
       try { item = JSON.parse(localStorage.getItem(key)); } catch {}
       if (!item) {
         try {
-          const d = await get(`/current/${g.round}/${type === "sprint" ? "sprint" : "results"}.json`);
+          const d = await get(`/${season}/${g.round}/${type === "sprint" ? "sprint" : "results"}.json`);
           const race = d.RaceTable.Races[0];
           if (race) {
             item = mapResult(race, type);
@@ -135,7 +166,7 @@ export async function fetchResults(cal) {
         } catch (e) { console.warn("Résultat manquant", g.round, type, e); }
         await sleep(300); // on évite la limite de requêtes de l'API
       }
-      if (item) out.push(item);
+      if (item) out.push({ ...item, season });
     }
   }
   // plus récent d'abord, course avant sprint
